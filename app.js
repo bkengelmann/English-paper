@@ -36,14 +36,14 @@
 
   function fromStarter(st) {
     const fabrics = st.fabrics.map(([name, color]) => ({ id: 'f' + uid(), name, color, photo: false, scale: 4, have: '' }));
-    const q = { id: 'q' + uid(), name: st.name, tiling: st.tiling, s: st.s, w: st.w, h: st.h, edge: st.edge, fabrics, fills: {} };
-    const cells = M.generate(q.tiling, q.s, q.w, q.h, q.edge);
+    const q = { id: 'q' + uid(), name: st.name, tiling: st.tiling, s: st.s, w: st.w, h: st.h, edge: st.edge, opts: Object.assign({}, M.DEF_OPTS, st.opts || {}), fabrics, fills: {} };
+    const cells = M.generate(q.tiling, q.s, q.w, q.h, q.edge, null, q.opts);
     q.fills = st.fill(cells, fabrics.map((f) => f.id));
     return q;
   }
   function blankQuilt() {
     const colors = [['Honey', '#e0a63a'], ['Plum', '#6b3a6d'], ['Cream', '#f2e9d8'], ['Sage', '#8faa7c']];
-    return { id: 'q' + uid(), name: 'New quilt', tiling: 'hex', s: 1, w: 36, h: 42, edge: 'whole', fabrics: colors.map(([name, color]) => ({ id: 'f' + uid(), name, color, photo: false, scale: 4, have: '' })), fills: {} };
+    return { id: 'q' + uid(), name: 'New quilt', tiling: 'hex', s: 1, w: 36, h: 42, edge: 'whole', opts: Object.assign({}, M.DEF_OPTS), fabrics: colors.map(([name, color]) => ({ id: 'f' + uid(), name, color, photo: false, scale: 4, have: '' })), fills: {} };
   }
 
   // Undo keeps whole copies of the current quilt.
@@ -61,13 +61,16 @@
   function histBtns() { $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length; }
 
   function cells() {
-    const q = Q(), sig = [q.tiling, q.s, q.w, q.h, q.edge].join('|');
+    const q = Q(), sig = [q.tiling, q.s, q.w, q.h, q.edge, JSON.stringify(qo(q))].join('|');
     if (cellCache.sig !== sig) {
-      const cs = M.generate(q.tiling, q.s, q.w, q.h, q.edge);
+      const cs = M.generate(q.tiling, q.s, q.w, q.h, q.edge, null, qo(q));
       cellCache = { sig, cells: cs, nb: null, byKey: Object.fromEntries(cs.map((c) => [c.key, c])) };
     }
     return cellCache.cells;
   }
+  const qo = (q) => Object.assign({}, M.DEF_OPTS, (q || Q()).opts || {});
+  const calcOpts = (q) => Object.assign({}, S.settings, qo(q));
+  const sName = (sh, q) => M.shapeName(sh, qo(q));
   const nb = () => { cells(); if (!cellCache.nb) cellCache.nb = M.neighbours(cellCache.cells); return cellCache.nb; };
   const fab = (id) => Q().fabrics.find((f) => f.id === id);
 
@@ -83,15 +86,15 @@
   function closeSheet() { $('#sheet').hidden = true; $('#sheetBack').hidden = true; $('#sheet').innerHTML = ''; }
 
   function fillOf(f) { return !f ? null : (f.photo && photos[f.id] ? 'url(#pf-' + f.id + ')' : f.color); }
-  function swatch(f, size) {
+  function swatch(f, size, extra) {
     const st = f.photo && photos[f.id] ? `background-image:url(${photos[f.id]});background-size:cover` : `background:${f.color}`;
-    return `<span class="sw" style="${st};width:${size || 28}px;height:${size || 28}px"></span>`;
+    return `<span class="sw" style="${st};width:${size || 28}px;height:${size || 28}px${extra ? ';' + extra : ''}"></span>`;
   }
   const pathD = (pts) => 'M' + pts.map(([x, y]) => r3(x) + ' ' + r3(y)).join('L') + 'Z';
   function patternDefs(q, scaleFix) {
     return q.fabrics.filter((f) => f.photo && photos[f.id]).map((f) => {
       const s = (f.scale || 4) * (scaleFix || 1);
-      return `<pattern id="pf-${f.id}" patternUnits="userSpaceOnUse" width="${s}" height="${s}"><image href="${photos[f.id]}" width="${s}" height="${s}" preserveAspectRatio="none"/></pattern>`;
+      return `<pattern id="pf-${f.id}" patternUnits="userSpaceOnUse" width="${s}" height="${s}"${f.rot ? ` patternTransform="rotate(${f.rot})"` : ''}><image href="${photos[f.id]}" width="${s}" height="${s}" preserveAspectRatio="none"/></pattern>`;
     }).join('');
   }
   // The whole quilt as SVG (used on the design screen and on the printed pattern).
@@ -126,11 +129,51 @@
   const TOOLS = [
     ['paint', 'Paint', '<path d="M4 20c2 0 3-1 3-3a3 3 0 0 1 3-3l7-9 2 2-9 7a3 3 0 0 1-3 3c0 2-1 3-3 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'],
     ['ring', 'Ring', '<path d="M12 9.5l2.2 1.25v2.5L12 14.5l-2.2-1.25v-2.5z" fill="currentColor"/><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2"/>'],
+    ['row', 'Row', '<path d="M3 12h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M3 7h18M3 17h18" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2.5" opacity=".6"/>'],
+    ['col', 'Column', '<path d="M12 3v18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M7 3v18M17 3v18" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2.5" opacity=".6"/>'],
     ['fill', 'Fill', '<path d="M5 11l7-7 7 7-7 7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5 11h14l-7 7z" fill="currentColor"/><path d="M20 15s2 2.5 2 3.5a2 2 0 0 1-4 0c0-1 2-3.5 2-3.5z" fill="currentColor"/>'],
     ['pick', 'Pick', '<path d="M14 4l6 6-2 2-1-1-7 7H7v-3l7-7-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'],
     ['erase', 'Erase', '<path d="M3 17l9-9 6 6-5 5H7zM8 13l5 5M14 20h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'],
     ['move', 'Move', '<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
   ];
+  // Mirror painting: every stroke is repeated across the middle of the quilt.
+  const MIRROR_LABEL = { off: 'Mirror', lr: 'Mirror ↔', tb: 'Mirror ↕', quad: 'Mirror ✚', six: 'Turn ✳' };
+  const SIX_FOLD = { hex: 1, diamonds: 1, triangles: 1, hextri: 1, stars: 1, kites: 1 };
+  let mirror = 'off';
+  function nextMirror() {
+    const order = ['off', 'lr', 'tb', 'quad'].concat(SIX_FOLD[Q().tiling] ? ['six'] : []);
+    mirror = order[(order.indexOf(mirror) + 1) % order.length];
+  }
+  function findCell(x, y, shape) {
+    const q = Q(), g = q.s;
+    if (!cellCache.grid) {
+      cellCache.grid = new Map();
+      for (const c of cells()) { const id = Math.floor(c.cx / g) + ',' + Math.floor(c.cy / g); if (!cellCache.grid.has(id)) cellCache.grid.set(id, []); cellCache.grid.get(id).push(c); }
+    }
+    const gx = Math.floor(x / g), gy = Math.floor(y / g);
+    let best = null, bd = 0.2 * g;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const c of cellCache.grid.get((gx + a) + ',' + (gy + b)) || []) {
+      const d = Math.hypot(c.cx - x, c.cy - y);
+      if (c.shape === shape && d < bd) { bd = d; best = c; }
+    }
+    return best ? best.key : null;
+  }
+  function mirrorKeys(k) {
+    const c = cellCache.byKey[k];
+    if (mirror === 'off' || !c) return [k];
+    const q = Q(), ox = q.w / 2, oy = q.h / 2, dx = c.cx - ox, dy = c.cy - oy, pts = [];
+    if (mirror === 'lr' || mirror === 'quad') pts.push([-dx, dy]);
+    if (mirror === 'tb' || mirror === 'quad') pts.push([dx, -dy]);
+    if (mirror === 'quad') pts.push([-dx, -dy]);
+    if (mirror === 'six') for (let a = 1; a < 6; a++) { const t = a * Math.PI / 3; pts.push([dx * Math.cos(t) - dy * Math.sin(t), dx * Math.sin(t) + dy * Math.cos(t)]); }
+    const out = new Set([k]);
+    for (const [x, y] of pts) { const m = findCell(ox + x, oy + y, c.shape); if (m) out.add(m); }
+    return [...out];
+  }
+  function lineKeys(k, axis) {
+    const c = cellCache.byKey[k], tol = 0.03 * Q().s;
+    return c ? cells().filter((d) => Math.abs((axis === 'row' ? d.cy - c.cy : d.cx - c.cx)) < tol).map((d) => d.key) : [];
+  }
   function renderDesign(v) {
     const q = Q(), cs = cells(), cnt = M.counts(cs, q.fills);
     const shapeLine = Object.keys(cnt.byShape).map((sh) => M.plural(cnt.byShape[sh], sh)).join(' + ');
@@ -148,7 +191,8 @@
         <button class="chip add" data-act="addfab" aria-label="Add fabric">+</button></div>
       <div class="tools">${TOOLS.map(([id, label, ic]) => `<button class="tool${tool === id ? ' on' : ''}" data-act="tool" data-tool="${id}"><svg viewBox="0 0 24 24">${ic}</svg><span>${label}</span></button>`).join('')}</div>
       <div class="tools tools2">
-        <button data-act="layout">Layout &amp; size</button>
+        <button data-act="layout">Layout</button>
+        <button data-act="mirror" class="${mirror !== 'off' ? 'on' : ''}">${MIRROR_LABEL[mirror]}</button>
         <button data-act="value" class="${valueView ? 'on' : ''}">Value</button>
         <button data-act="more">More</button>
       </div>`;
@@ -274,11 +318,13 @@
     if (fill) { el.setAttribute('fill', fill); el.removeAttribute('class'); } else { el.removeAttribute('fill'); el.setAttribute('class', 'empty'); }
   }
   function refreshFills() { cells().forEach((c) => setFillEl(c.key)); updateInfo(); }
-  function paintCell(k, stroke) {
+  function paintCell(k0, stroke) {
     const q = Q();
-    if (tool === 'erase') { if (!q.fills[k]) return; delete q.fills[k]; }
-    else { if (!curFab || q.fills[k] === curFab) return; q.fills[k] = curFab; }
-    stroke.changed = true; setFillEl(k);
+    for (const k of mirrorKeys(k0)) {
+      if (tool === 'erase') { if (!q.fills[k]) continue; delete q.fills[k]; }
+      else { if (!curFab || q.fills[k] === curFab) continue; q.fills[k] = curFab; }
+      stroke.changed = true; setFillEl(k);
+    }
   }
   function tapTool(k) {
     const q = Q();
@@ -287,10 +333,15 @@
       return;
     }
     if (!curFab) { toast('Add a fabric first.'); return; }
-    let keys = [];
-    if (tool === 'ring') keys = nb()[k] || [];
-    else if (tool === 'fill') keys = M.floodRegion(cells(), q.fills, k, nb());
-    keys = keys.filter((x) => q.fills[x] !== curFab);
+    const set = new Set();
+    for (const mk of mirrorKeys(k)) {
+      let ks = [];
+      if (tool === 'ring') ks = nb()[mk] || [];
+      else if (tool === 'fill') ks = M.floodRegion(cells(), q.fills, mk, nb());
+      else if (tool === 'row' || tool === 'col') ks = lineKeys(mk, tool);
+      ks.forEach((x) => set.add(x));
+    }
+    const keys = [...set].filter((x) => q.fills[x] !== curFab);
     if (!keys.length) return;
     checkpoint();
     keys.forEach((x) => { q.fills[x] = curFab; setFillEl(x); });
@@ -300,9 +351,18 @@
   // ----- layout sheet -----
   const EDGE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
   function tilingPreview(id) {
-    const cs = M.generate(id, 0.62, 4.4, 2.6, 'trim');
+    const k = { stars8: 0.32, octsq: 0.5, clamshells: 0.9, applecores: 0.75, squares: 0.6, kites: 0.55 }[id] || 0.62;
+    const cs = M.generate(id, k, 4.4, 2.6, 'trim', null, id === 'rhombs' ? { angle: 45 } : null);
     const pal = ['#e0a63a', '#c8506b', '#f2e9d8', '#6b3a6d', '#8faa7c', '#5d93c4'];
+    const m2 = (a) => ((a % 2) + 2) % 2, m3 = (a) => ((a % 3) + 3) % 3;
     const colorFor = (c) => {
+      if (id === 'squares') return pal[m2(c.i + c.j) ? 2 : 1];
+      if (id === 'octsq') return c.shape === 'square' ? pal[3] : pal[m2(c.i + c.j) ? 0 : 2];
+      if (id === 'stars8') return c.shape === 'square' ? pal[2] : c.shape === 'octagon' ? pal[4] : c.tag.startsWith('link') ? pal[3] : pal[c.k % 2];
+      if (id === 'rhombs') return pal[m3(c.i)];
+      if (id === 'kites') return m3(c.i - c.j) === 0 ? pal[c.k % 2] : pal[2];
+      if (id === 'clamshells') return pal[[0, 1, 2, 1][((c.j % 4) + 4) % 4]];
+      if (id === 'applecores') return c.k ? pal[3] : pal[2];
       if (id === 'hex' || id === 'jewels') return pal[((c.i - c.j) % 3 + 3) % 3];
       if (id === 'stars') return c.shape === 'hex' ? pal[2] : pal[((c.i - c.j) % 2 + 2) % 2];
       if (id === 'hextri') return c.shape === 'hex' ? pal[3] : pal[c.tag === 'tup' ? 0 : 2];
@@ -314,7 +374,7 @@
   // A small window onto a starter design in its own colors.
   function starterPreview(st) {
     const k = st.tiling === 'hex' ? 0.42 : 0.62, W = 4.4 / k, Hh = 2.6 / k;
-    const cs = M.generate(st.tiling, 1, W, Hh, 'trim');
+    const cs = M.generate(st.tiling, 1, W, Hh, 'trim', null, st.opts);
     const fills = st.fill(cs, st.fabrics.map((f) => f[1]));
     return `<svg viewBox="0 0 ${r3(W)} ${r3(Hh)}"><defs><clipPath id="sp-${st.id}"><rect width="${r3(W)}" height="${r3(Hh)}" rx="${r3(0.2 / k)}"/></clipPath></defs><g clip-path="url(#sp-${st.id})">${cs.map((c) => `<path d="${pathD(c.pts)}" fill="${fills[c.key]}" stroke="rgba(30,15,35,.45)" stroke-width="${r3(0.03 / k)}"/>`).join('')}</g></svg>`;
   }
@@ -323,7 +383,8 @@
     openSheet(`
       <h3>Layout &amp; size</h3>
       <div class="tilings">${M.TILING_ORDER.map((id) => `<button class="tiling${q.tiling === id ? ' on' : ''}" data-act="settiling" data-id="${id}">${tilingPreview(id)}<b>${esc(M.TILINGS[id].name)}</b><small>${esc(M.TILINGS[id].blurb)}</small></button>`).join('')}</div>
-      <h4>Edge length (finished)</h4>
+      ${layoutOpts(q)}
+      <h4>Size (finished edge)</h4>
       <div class="chips">${EDGE_CHOICES.map((e) => `<button class="${Math.abs(q.s - e) < 1e-9 ? 'on' : ''}" data-act="setedge" data-v="${e}">${M.inch(e)}</button>`).join('')}</div>
       <label class="row">Other size <input type="number" inputmode="decimal" step="0.125" min="0.25" max="6" id="edgeIn" value="${q.s}"> in</label>
       <p class="hint">${esc(edgeHint(q))}</p>
@@ -336,9 +397,15 @@
       <p class="count">${n.toLocaleString()} pieces${n > 6000 ? ' · that’s a lot to draw, so the phone may slow down' : ''}</p>
       <button class="wide primary" data-act="close">Done</button>`);
   }
+  function layoutOpts(q) {
+    const uses = M.TILINGS[q.tiling].uses || [], o = qo(q);
+    let h = '';
+    if (uses.includes('jewel')) h += `<h4>Jewel length</h4><div class="chips">${[1.5, 2, 2.5, 3, 4].map((v) => `<button class="${o.jewel === v ? 'on' : ''}" data-act="setopt" data-k="jewel" data-v="${v}">${v}×</button>`).join('')}</div><p class="hint">How many times longer the top and bottom are than the short sides.</p>`;
+    if (uses.includes('angle')) h += `<h4>Diamond point</h4><div class="chips">${[30, 36, 45, 60, 72].map((v) => `<button class="${o.angle === v ? 'on' : ''}" data-act="setopt" data-k="angle" data-v="${v}">${v}°</button>`).join('')}</div><p class="hint">Narrow points (30°, 36°) make long diamonds; 60° matches tumbling-block diamonds.</p>`;
+    return h;
+  }
   function edgeHint(q) {
-    const used = [...new Set(M.TILINGS[q.tiling].motif.map((m) => m.shape))];
-    return used.map((sh) => { const e = M.edgeLengths(sh, q.s); return `${M.SHAPES[sh].name}: ${M.inch(e.short)} sides${e.long > e.short + 1e-6 ? `, ${M.inch(e.long)} long side` : ''}`; }).join('. ') + '.';
+    return M.shapesIn(q.tiling, qo(q)).map((sh) => `${sName(sh, q)}: ${M.SHAPES[sh].size(q.s, qo(q))}`).join('. ') + '.';
   }
   function changeLayout(fn, keepFills) {
     checkpoint();
@@ -361,7 +428,7 @@
   // ----- fabrics -----
   function renderFabrics(v) {
     const q = Q(), cnt = M.counts(cells(), q.fills);
-    const needs = M.fabricNeeds(cells(), q.fills, q.s, S.settings);
+    const needs = M.fabricNeeds(cells(), q.fills, q.s, calcOpts(q));
     v.innerHTML = `
       <div class="pane">
         <h2>Fabrics</h2>
@@ -375,9 +442,11 @@
             <div class="fbody">
               <input class="fname" data-f="name" data-id="${f.id}" value="${esc(f.name)}" aria-label="Fabric name">
               <div class="frow">
-                <label class="colorbtn">Color <input type="color" data-f="color" data-id="${f.id}" value="${f.color}"></label>
+                <label class="colorbtn"><input type="color" data-f="color" data-id="${f.id}" value="${f.color}" aria-label="Color"></label>
+                <input class="hexin" data-f="hex" data-id="${f.id}" value="${esc(f.color)}" maxlength="7" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Hex color">
                 <button data-act="photo" data-id="${f.id}">${f.photo && photos[f.id] ? 'New photo' : 'Photo'}</button>
-                ${f.photo && photos[f.id] ? `<button data-act="recrop" data-id="${f.id}">Scale</button>` : ''}
+                ${f.photo && photos[f.id] ? `<button data-act="recrop" data-id="${f.id}">Print</button>` : ''}
+                <button class="lib" data-act="tolib" data-id="${f.id}" aria-label="Save to fabric library">☆ Save</button>
               </div>
               <div class="frow small"><span>${n} pieces${need ? ` · needs ${M.yards(need.yards)}` : ''}</span>
                 <label>Have <input type="number" inputmode="decimal" step="0.125" min="0" data-f="have" data-id="${f.id}" value="${esc(f.have)}" placeholder="yd"></label></div>
@@ -388,6 +457,7 @@
         }).join('')}
         <button class="wide" data-act="addfab">Add a fabric</button>
         <button class="wide" data-act="addphoto">Add a fabric from a photo</button>
+        <button class="wide" data-act="library">Add from your fabric library${(S.library || []).length ? ` (${S.library.length})` : ''}</button>
       </div>`;
   }
   function addFabric(color, name) {
@@ -463,20 +533,70 @@
   }
   function openScale(fid) {
     const f = fab(fid);
-    openSheet(`<h3>Fabric scale</h3>${swatch(f, 120)}
+    openSheet(`<h3>Fabric print</h3><div class="printprev">${swatch(f, 120, `transform:rotate(${f.rot || 0}deg)`)}</div>
       <label class="row">The photo covers <input type="number" inputmode="decimal" step="0.25" min="0.5" max="40" id="scaleIn" value="${f.scale || 4}"> in of fabric</label>
+      <h4>Turn the print</h4>
+      <div class="chips">${[0, 45, 90, 135].map((r) => `<button class="${(f.rot || 0) === r ? 'on' : ''}" data-act="setrot" data-id="${fid}" data-v="${r}">${r}°</button>`).join('')}</div>
+      <p class="hint">Turns the print inside every piece, for stripes on the bias or a directional print.</p>
       <button class="wide primary" data-act="savescale" data-id="${fid}">Save</button>
       <button class="wide danger" data-act="dropphoto" data-id="${fid}">Remove the photo</button>
       <button class="wide" data-act="close">Cancel</button>`);
   }
 
+  // ----- fabric library (shared by every quilt) -----
+  function toLibrary(f) {
+    S.library = S.library || [];
+    const id = 'L' + uid(), e = { id, name: f.name, color: f.color, photo: !!(f.photo && photos[f.id]), scale: f.scale || 4, rot: f.rot || 0 };
+    if (e.photo) { photos[id] = photos[f.id]; if (!savePhotos()) { delete photos[id]; e.photo = false; } }
+    S.library.push(e); save();
+  }
+  let libArm = null;
+  function openLibrary() {
+    const lib = S.library || [];
+    openSheet(`<h3>Fabric library</h3>
+      <p class="hint">Fabrics you save here can go into any quilt. Tap ☆ Save on a fabric to add it.</p>
+      ${lib.length ? `<div class="libgrid">${lib.map((e) => `<div class="libitem"><button data-act="fromlib" data-id="${e.id}">${swatch({ id: e.id, photo: e.photo, color: e.color }, 54)}<span>${esc(e.name)}</span></button><button class="ibtn danger" data-act="dellib" data-id="${e.id}" aria-label="Remove from library">${libArm === e.id ? '✓' : '×'}</button></div>`).join('')}</div>` : '<p class="hint">Your library is empty for now.</p>'}
+      <button class="wide primary" data-act="close">Done</button>`, 'tall');
+  }
+  function copyFabric(src, keepId) {
+    const id = keepId || 'f' + uid();
+    if (src.photo && photos[src.id]) photos[id] = photos[src.id];
+    return { id, name: src.name, color: src.color, photo: !!(src.photo && photos[id]), scale: src.scale || 4, rot: src.rot || 0, have: '' };
+  }
+
+  // ----- your own starters -----
+  function saveStarter() {
+    const q = Q(), snap = JSON.parse(JSON.stringify(q)), map = {};
+    snap.fabrics = snap.fabrics.map((f) => { const nf = copyFabric(f); map[f.id] = nf.id; return nf; });
+    for (const k of Object.keys(snap.fills)) snap.fills[k] = map[snap.fills[k]];
+    delete snap.id;
+    if (!savePhotos()) return;
+    S.mine = S.mine || [];
+    S.mine.push({ id: 'm' + uid(), name: q.name, snap }); save();
+  }
+  function fromMine(m) {
+    const q = JSON.parse(JSON.stringify(m.snap)), map = {};
+    q.id = 'q' + uid();
+    q.fabrics = q.fabrics.map((f) => { const nf = copyFabric(f); map[f.id] = nf.id; return nf; });
+    for (const k of Object.keys(q.fills)) q.fills[k] = map[q.fills[k]];
+    savePhotos();
+    return q;
+  }
+  function minePreview(m) {
+    const q = m.snap, W = 4.4, Hh = 2.6, k = Math.max(0.5, 7 * q.s / W);
+    const cs = M.generate(q.tiling, q.s, W * k, Hh * k, 'trim', [W * k / 2, Hh * k / 2], q.opts);
+    const col = (fid) => { const f = q.fabrics.find((x) => x.id === fid); return f ? f.color : '#f4ecdf'; };
+    return `<svg viewBox="0 0 ${r3(W * k)} ${r3(Hh * k)}"><defs><clipPath id="mp-${m.id}"><rect width="${r3(W * k)}" height="${r3(Hh * k)}" rx="${r3(0.2 * k)}"/></clipPath></defs><g clip-path="url(#mp-${m.id})">${cs.map((c) => `<path d="${pathD(c.pts)}" fill="${col(q.fills[c.key])}" stroke="rgba(30,15,35,.45)" stroke-width="${r3(0.02 * k)}"/>`).join('')}</g></svg>`;
+  }
+  let mineArm = null;
+
   // ----- cut list -----
   function renderCut(v) {
     const q = Q(), cs = cells(), cnt = M.counts(cs, q.fills), st = S.settings;
-    const needs = M.fabricNeeds(cs, q.fills, q.s, st);
+    const needs = M.fabricNeeds(cs, q.fills, q.s, calcOpts(q));
     const sheets = Object.keys(cnt.byShape).map((sh) => {
-      const per = M.paperSheet(sh, q.s * st.printFix, 7.5, 9).length || 1;
-      return `<li><b>${cnt.byShape[sh].toLocaleString()}</b> ${M.SHAPES[sh].plural} <span>· ${Math.ceil(cnt.byShape[sh] / per)} sheets of papers (${per} per sheet)</span></li>`;
+      const per = M.paperSheet(sh, q.s * st.printFix, 7.5, 9, qo(q)).length || 1;
+      return `<li><b>${cnt.byShape[sh].toLocaleString()}</b> ${sh === 'rhomb' ? esc(sName(sh, q)) + 's' : M.SHAPES[sh].plural} <span>· ${Math.ceil(cnt.byShape[sh] / per)} sheets of papers (${per} per sheet)</span></li>`;
     }).join('');
     let total = 0;
     const cards = q.fabrics.filter((f) => needs[f.id]).map((f) => {
@@ -528,7 +648,7 @@
       const b = { w: q.w, h: q.h };
       const k = Math.min(PAGE_W / b.w, 5.2 / b.h);
       const pic = quiltSVG(q, cs, `x="${(PAGE_W - b.w * k) / 2}" y="0.9" width="${b.w * k}" height="${b.h * k}" viewBox="${q.edge === 'trim' ? `0 0 ${q.w} ${q.h}` : boundsBox(cs, q)}"`, true);
-      const needs = M.fabricNeeds(cs, q.fills, q.s, st);
+      const needs = M.fabricNeeds(cs, q.fills, q.s, calcOpts(q));
       let y = 6.45;
       const rows = q.fabrics.filter((f) => needs[f.id]).map((f) => {
         const nd = needs[f.id];
@@ -543,19 +663,19 @@
     }
     if (opts.papers) {
       for (const sh of used) {
-        const sheet = M.paperSheet(sh, q.s, PAGE_W, 9);
+        const sheet = M.paperSheet(sh, q.s, PAGE_W, 9, qo(q));
         const copies = Math.ceil(cnt.byShape[sh] / Math.max(1, sheet.length));
         const body = sheet.map((c) => `<path d="${pathD(M.translate(c.pts, 0, 1))}" fill="none" stroke="#000" stroke-width="0.01"/>`).join('');
-        const head = `<text x="0" y="0.3" font-size="0.22" font-weight="bold">${esc(M.SHAPES[sh].name)} papers · ${M.inch(q.s)} edge</text>` +
+        const head = `<text x="0" y="0.3" font-size="0.22" font-weight="bold">${esc(sName(sh, q))} papers · ${esc(M.SHAPES[sh].size(q.s, qo(q)))}</text>` +
           `<text x="0" y="0.55" font-size="0.13">${sheet.length} per sheet. You need ${cnt.byShape[sh]}, so print ${copies} cop${copies === 1 ? 'y' : 'ies'} on card stock.</text>` +
           `<text x="0" y="0.75" font-size="0.13">Cut on the lines. These are finished size, with no seam allowance.</text>`;
-        pages.push({ title: `${M.SHAPES[sh].name} papers`, svg: pageSVG(head + calib(PAGE_W - 1, 0, fix) + body, fix) });
+        pages.push({ title: `${sName(sh, q)} papers`, svg: pageSVG(head + calib(PAGE_W - 1, 0, fix) + body, fix) });
       }
     }
     if (opts.fabric) {
       // Cutting templates with seam allowance; flow them across pages.
       const items = used.map((sh) => {
-        const fin = M.finished(sh, q.s), cut = M.cutting(sh, q.s, st.sa), b = M.bbox(cut);
+        const fin = M.finished(sh, q.s, qo(q)), cut = M.cutting(sh, q.s, st.sa, qo(q)), b = M.bbox(cut);
         return { sh, fin, cut, b };
       });
       let cur = [], x = 0, y = 1.25, rowH = 0;
@@ -567,7 +687,7 @@
         const dx = x - it.b.x0, dy = y - it.b.y0;
         cur.push(`<path d="${pathD(M.translate(it.cut, dx, dy))}" fill="none" stroke="#000" stroke-width="0.014"/>` +
           `<path d="${pathD(M.translate(it.fin, dx, dy))}" fill="none" stroke="#000" stroke-width="0.01" stroke-dasharray="0.06 0.05"/>` +
-          `<text x="${x + w / 2}" y="${y + it.b.h + 0.22}" font-size="0.12" text-anchor="middle">${esc(M.SHAPES[it.sh].name)}, ${M.inch(q.s)} + ${M.inch(st.sa)}</text>`);
+          `<text x="${x + w / 2}" y="${y + it.b.h + 0.22}" font-size="0.12" text-anchor="middle">${esc(sName(it.sh, q))}, ${M.inch(q.s)} + ${M.inch(st.sa)}</text>`);
         x += w + 0.3; rowH = Math.max(rowH, h);
       }
       flush();
@@ -621,6 +741,8 @@
         <button class="qopen" data-act="openq" data-id="${x.id}"><b>${esc(x.name)}</b><small>${esc(M.TILINGS[x.tiling].name)} · ${x.w}″×${x.h}″ · ${M.inch(x.s)}</small></button>
         <button class="ibtn" data-act="dupq" data-id="${x.id}" aria-label="Copy">⧉</button>
         <button class="ibtn danger" data-act="delq" data-id="${x.id}" aria-label="Delete">${delArm === x.id ? '✓' : '×'}</button></div>`).join('')}</div>
+      <button class="wide" data-act="savestarter">Save this design as a starter</button>
+      ${(S.mine || []).length ? `<h4>Your starters</h4><div class="starters">${S.mine.map((m) => `<div class="mine"><button data-act="newmine" data-id="${m.id}">${minePreview(m)}<span>${esc(m.name)}</span></button><button class="mdel" data-act="delmine" data-id="${m.id}" aria-label="Remove starter">${mineArm === m.id ? '✓' : '×'}</button></div>`).join('')}</div>` : ''}
       <h4>Start a new quilt</h4>
       <div class="starters">${M.STARTERS.map((st) => `<button data-act="newq" data-id="${st.id}">${starterPreview(st)}<span>${esc(st.name)}</span></button>`).join('')}
         <button data-act="newblank"><svg viewBox="0 0 4.4 2.6"><rect width="4.4" height="2.6" rx=".2" fill="#f2e9d8"/></svg><span>Blank</span></button></div>
@@ -642,6 +764,8 @@
         if (d.app !== 'whipstitch' || !d.state || !Array.isArray(d.state.quilts)) throw new Error('bad');
         const have = new Set(S.quilts.map((q) => q.id));
         for (const q of d.state.quilts) { if (have.has(q.id)) q.id = 'q' + uid(); S.quilts.push(q); }
+        S.library = (S.library || []).concat((d.state.library || []).filter((e) => !(S.library || []).some((x) => x.id === e.id)));
+        S.mine = (S.mine || []).concat((d.state.mine || []).filter((e) => !(S.mine || []).some((x) => x.id === e.id)));
         Object.assign(photos, d.photos || {}); savePhotos(); save(); closeSheet(); render();
         toast(`Loaded ${d.state.quilts.length} quilt${d.state.quilts.length > 1 ? 's' : ''}`);
       } catch (e) { toast('That file isn’t a Whipstitch backup.'); }
@@ -667,6 +791,21 @@
       case 'savescale': { const f = fab(id); checkpoint(); f.scale = Math.max(0.5, parseFloat($('#scaleIn').value) || f.scale); save(); closeSheet(); render(); break; }
       case 'dropphoto': { const f = fab(id); checkpoint(); f.photo = false; delete photos[id]; savePhotos(); save(); closeSheet(); render(); break; }
       case 'savecrop': saveCrop(); break;
+      case 'setrot': { const f = fab(id); checkpoint(); f.rot = parseFloat(b.dataset.v) || 0; save(); openScale(id); render(); break; }
+      case 'tolib': toLibrary(fab(id)); toast('Saved to your fabric library'); break;
+      case 'library': libArm = null; openLibrary(); break;
+      case 'fromlib': { const e = (S.library || []).find((x) => x.id === id); if (!e) break; checkpoint(); const nf = copyFabric(e); savePhotos(); q.fabrics.push(nf); curFab = nf.id; save(); closeSheet(); render(); toast(`Added ${e.name}`); break; }
+      case 'dellib': {
+        if (libArm !== id) { libArm = id; openLibrary(); toast('Tap ✓ to remove it from the library'); break; }
+        S.library = S.library.filter((x) => x.id !== id); delete photos[id]; savePhotos(); libArm = null; save(); openLibrary(); break;
+      }
+      case 'savestarter': saveStarter(); openQuilts(); toast('Saved as a starter'); break;
+      case 'newmine': { const m = (S.mine || []).find((x) => x.id === id); if (!m) break; const nq = fromMine(m); S.quilts.push(nq); S.cur = nq.id; undoStack.length = 0; redoStack.length = 0; view = null; save(); closeSheet(); tab = 'design'; render(); break; }
+      case 'delmine': {
+        if (mineArm !== id) { mineArm = id; openQuilts(); toast('Tap ✓ to remove that starter'); break; }
+        const m = S.mine.find((x) => x.id === id); if (m) m.snap.fabrics.forEach((f) => delete photos[f.id]);
+        S.mine = S.mine.filter((x) => x.id !== id); mineArm = null; savePhotos(); save(); openQuilts(); break;
+      }
       case 'delfab': {
         if (q.fabrics.length <= 1) { toast('Keep at least one fabric.'); break; }
         checkpoint(); q.fabrics = q.fabrics.filter((f) => f.id !== id);
@@ -676,6 +815,8 @@
       case 'zoom': { const k = parseFloat(b.dataset.z); zoomAt(k, view.x + view.w / 2, view.y + view.h / 2); break; }
       case 'fit': fitView(); applyView(); break;
       case 'value': valueView = !valueView; render(); break;
+      case 'mirror': nextMirror(); render(); toast({ off: 'Mirror off', lr: 'Painting mirrors left to right', tb: 'Painting mirrors top to bottom', quad: 'Painting mirrors four ways', six: 'Painting turns six ways around the middle' }[mirror]); break;
+      case 'setopt': changeLayout((x) => { x.opts = Object.assign({}, qo(x), { [b.dataset.k]: parseFloat(b.dataset.v) }); }, true); break;
       case 'layout': openLayout(); break;
       case 'more': openMore(); break;
       case 'settiling': if (q.tiling !== id) { changeLayout((x) => { x.tiling = id; }); toast('New layout. Undo brings back the old design.'); } break;
@@ -693,7 +834,7 @@
         toast('Templates resized. Print a page and measure again.'); break;
       }
       case 'resetscale': S.settings.printFix = 1; save(); render(); break;
-      case 'quilts': delArm = null; openQuilts(); break;
+      case 'quilts': delArm = null; mineArm = null; openQuilts(); break;
       case 'openq': S.cur = id; undoStack.length = 0; redoStack.length = 0; view = null; save(); closeSheet(); render(); break;
       case 'dupq': { const src = S.quilts.find((x) => x.id === id); const c = JSON.parse(JSON.stringify(src)); c.id = 'q' + uid(); c.name = src.name + ' copy'; c.fabrics.forEach((f) => { const nid = 'f' + uid(); if (photos[f.id]) photos[nid] = photos[f.id]; for (const k of Object.keys(c.fills)) if (c.fills[k] === f.id) c.fills[k] = nid; f.id = nid; }); savePhotos(); S.quilts.push(c); save(); openQuilts(); break; }
       case 'delq': {
@@ -719,6 +860,11 @@
       checkpoint();
       if (t.dataset.f === 'name') f.name = t.value.trim().slice(0, 40) || f.name;
       else if (t.dataset.f === 'color') { f.color = t.value; f.photo = false; delete photos[f.id]; savePhotos(); }
+      else if (t.dataset.f === 'hex') {
+        const v = t.value.trim().replace(/^#?/, '#');
+        if (!/^#[0-9a-f]{6}$/i.test(v)) { undoStack.pop(); toast('Use a hex color like #c8506b'); t.value = f.color; return; }
+        f.color = v.toLowerCase(); f.photo = false; delete photos[f.id]; savePhotos();
+      }
       else if (t.dataset.f === 'have') f.have = t.value;
       save(); if (t.dataset.f !== 'name') render(); return;
     }
@@ -749,6 +895,6 @@
     render();
   }
 
-  window.__whip = { get S() { return S; }, Q, cells, render, undo, redo, get tool() { return tool; }, get curFab() { return curFab; }, get view() { return view; }, buildPages, tapTool, setTool: (t) => { tool = t; }, openCrop: (img, src, fid) => { photoFor = fid; openCrop(img, src); } };
+  window.__whip = { get S() { return S; }, Q, cells, render, undo, redo, get tool() { return tool; }, get curFab() { return curFab; }, get view() { return view; }, buildPages, tapTool, setTool: (t) => { tool = t; }, get mirror() { return mirror; }, openCrop: (img, src, fid) => { photoFor = fid; openCrop(img, src); } };
   init();
 })();

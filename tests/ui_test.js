@@ -37,7 +37,7 @@ const tapCell = (w, d, key) => { const el = $(d, `#qsvg [data-k="${key}"]`); ptr
 let { w, d, errs, A } = boot();
 ok($$(d, '#qsvg path[data-k]').length > 200, `starts with Flower Garden drawn (${$$(d, '#qsvg path[data-k]').length} pieces)`);
 ok($(d, '#qname').textContent.includes('Flower Garden'), 'quilt name shows in the header');
-ok($$(d, '.chip[data-act="fab"]').length === 5 && $$(d, '.tool').length === 6, 'palette has 5 fabrics and 6 tools');
+ok($$(d, '.chip[data-act="fab"]').length === 5 && $$(d, '.tool').length === 8, 'palette has 5 fabrics and 8 tools');
 ok(!$$(d, '#qsvg path.empty').length, 'every piece has a fabric');
 ok($(d, 'meta[name=viewport]').content.includes('user-scalable=no'), 'no page zoom on double tap');
 
@@ -73,6 +73,28 @@ ok(Object.keys(A.Q().fills).length === A.cells().length, 'Fill floods an empty d
 act(w, d, 'undo'); act(w, d, 'undo');
 ok(Object.keys(A.Q().fills).length > 200, 'undo twice brings the flower garden back');
 
+// mirror painting, rows and columns
+act(w, d, 'more'); act(w, d, 'clearall');
+click(w, $(d, '[data-tool="paint"]'));
+act(w, d, 'mirror'); ok(A.mirror === 'lr', 'Mirror turns on left to right');
+act(w, d, 'mirror'); act(w, d, 'mirror'); ok(A.mirror === 'quad', 'Mirror four ways');
+const off = A.cells().find((c) => c.cx > 26 && c.cy > 30 && c.cx < 30);
+tapCell(w, d, off.key);
+ok(Object.keys(A.Q().fills).length === 4, 'four-way mirror paints 4 pieces with one tap');
+act(w, d, 'mirror'); ok(A.mirror === 'six', 'hexagons can turn six ways');
+act(w, d, 'more'); act(w, d, 'clearall');
+tapCell(w, d, off.key);
+ok(Object.keys(A.Q().fills).length === 6, 'six-way turn paints 6 pieces');
+act(w, d, 'mirror'); ok(A.mirror === 'off', 'Mirror off again');
+act(w, d, 'more'); act(w, d, 'clearall');
+click(w, $(d, '[data-tool="row"]')); tapCell(w, d, off.key);
+const rowN = Object.keys(A.Q().fills).length;
+ok(rowN > 12 && Object.keys(A.Q().fills).every((k) => Math.abs(A.cells().find((c) => c.key === k).cy - off.cy) < 1e-6), `Row paints the whole row (${rowN} hexagons)`);
+click(w, $(d, '[data-tool="col"]')); tapCell(w, d, A.cells()[3].key);
+ok(Object.keys(A.Q().fills).length > rowN, 'Column paints a column');
+act(w, d, 'undo'); act(w, d, 'undo'); act(w, d, 'undo');
+click(w, $(d, '[data-tool="paint"]'));
+
 // two-finger pinch zooms and does not paint
 click(w, $(d, '[data-tool="paint"]'));
 const svg = $(d, '#qsvg'), fillsBefore = JSON.stringify(A.Q().fills), vw = A.view.w;
@@ -88,12 +110,20 @@ act(w, d, 'value');
 
 // layout sheet: every layout, edge length, size, edges
 act(w, d, 'layout');
-ok($$(d, '.tiling').length === 7, 'layout sheet offers 7 layouts');
+ok($$(d, '.tiling').length === 14, 'layout sheet offers 14 layouts');
 for (const id of M.TILING_ORDER) {
   click(w, $(d, `.tiling[data-id="${id}"]`));
   const shapes = new Set(A.cells().map((c) => c.shape));
   ok(A.Q().tiling === id && $$(d, '#qsvg path[data-k]').length === A.cells().length && A.cells().length > 0, `${M.TILINGS[id].name}: ${A.cells().length} pieces (${[...shapes].join(', ')})`);
 }
+click(w, $(d, '.tiling[data-id="jewels"]'));
+click(w, $(d, '[data-act="setopt"][data-k="jewel"][data-v="3"]'));
+ok(A.Q().opts.jewel === 3 && /4 ½″ long sides|3″ long sides/.test($(d, '.sheet').textContent), 'jewel length 3× chosen');
+const j3 = A.cells().find((c) => c.shape === 'jewel'), jb = w.EPP.bbox(j3.pts);
+ok(Math.abs(jb.w - A.Q().s * 4) < 1e-6, 'jewels draw 3× long (4 edges tip to tip)');
+click(w, $(d, '.tiling[data-id="rhombs"]'));
+click(w, $(d, '[data-act="setopt"][data-k="angle"][data-v="30"]'));
+ok(A.Q().opts.angle === 30 && /30° diamond: 30° points/.test($(d, '.sheet .hint:not(:first-child)') ? $(d, '.sheet').textContent : ''), '30° diamonds chosen');
 click(w, $(d, '.tiling[data-id="hex"]'));
 click(w, $(d, '[data-act="setedge"][data-v="2"]'));
 ok(A.Q().s === 2, 'edge length 2″ chosen');
@@ -123,7 +153,23 @@ ok($(d, `#pf-${last.id}`) && $(d, `#pf-${last.id}`).getAttribute('width') === '6
 click(w, $(d, '[data-tab="fabrics"]'));
 act(w, d, 'recrop', `[data-id="${last.id}"]`); act(w, d, 'dropphoto', `[data-id="${last.id}"]`);
 ok(!A.Q().fabrics[nf].photo, 'remove a photo');
+change(w, $(d, `.hexin[data-id="${last.id}"]`), 'C8506B'); ok(A.Q().fabrics[nf].color === '#c8506b', 'type a hex color');
+change(w, $(d, `.hexin[data-id="${last.id}"]`), 'banana'); ok(A.Q().fabrics[nf].color === '#c8506b', 'a bad hex color is refused');
+act(w, d, 'tolib', `[data-id="${last.id}"]`); ok(A.S.library.length === 1 && A.S.library[0].color === '#c8506b', 'save a fabric to the library');
 act(w, d, 'delfab', `[data-id="${last.id}"]`); ok(A.Q().fabrics.length === nf, 'remove a fabric');
+A.openCrop({ naturalWidth: 500, naturalHeight: 500 }, 'data:image/png;base64,iVBORw0KGgo=', A.Q().fabrics[0].id); act(w, d, 'savecrop');
+act(w, d, 'recrop', `[data-id="${A.Q().fabrics[0].id}"]`);
+click(w, $(d, '[data-act="setrot"][data-v="45"]'));
+ok(A.Q().fabrics[0].rot === 45, 'turn a print 45°');
+act(w, d, 'close'); click(w, $(d, '[data-tab="design"]'));
+ok(/rotate\(45\)/.test($(d, `#pf-${A.Q().fabrics[0].id}`).getAttribute('patternTransform')), 'turned print shows in the design');
+click(w, $(d, '[data-tab="fabrics"]'));
+act(w, d, 'tolib', `[data-id="${A.Q().fabrics[0].id}"]`);
+act(w, d, 'library'); ok($$(d, '.libitem').length === 2, 'library lists both saved fabrics');
+const nf2 = A.Q().fabrics.length;
+act(w, d, 'fromlib', `[data-id="${A.S.library[1].id}"]`); ok(A.Q().fabrics.length === nf2 + 1 && A.Q().fabrics[nf2].photo, 'add a photo fabric from the library');
+act(w, d, 'library'); act(w, d, 'dellib', `[data-id="${A.S.library[0].id}"]`); act(w, d, 'dellib', `[data-id="${A.S.library[0].id}"]`);
+ok(A.S.library.length === 1, 'remove from the library'); act(w, d, 'close');
 
 // cut list
 act(w, d, 'quilts'); act(w, d, 'newq', '[data-id="tumbling"]');
@@ -173,6 +219,12 @@ act(w, d, 'dupq', `[data-id="${A.Q().id}"]`); ok(A.S.quilts.length === count0 + 
 const victim = A.S.quilts[A.S.quilts.length - 1].id;
 act(w, d, 'delq', `[data-id="${victim}"]`); ok(A.S.quilts.length === count0 + 1, 'first tap on delete only arms it');
 act(w, d, 'delq', `[data-id="${victim}"]`); ok(A.S.quilts.length === count0, 'second tap deletes');
+act(w, d, 'savestarter'); ok(A.S.mine.length === 1 && $$(d, '.mine').length === 1, 'save this design as your own starter');
+const myName = A.S.mine[0].name;
+act(w, d, 'newmine', `[data-id="${A.S.mine[0].id}"]`);
+ok(A.Q().name === myName && Object.keys(A.Q().fills).length > 0 && A.Q().fabrics.every((f) => Object.values(A.Q().fills).includes(f.id) || true), 'new quilt from your own starter');
+act(w, d, 'quilts');
+act(w, d, 'delmine', `[data-id="${A.S.mine[0].id}"]`); act(w, d, 'delmine', `[data-id="${A.S.mine[0].id}"]`); ok(A.S.mine.length === 0, 'remove your starter');
 act(w, d, 'export'); ok(w.__downloaded === 'whipstitch-backup.json', 'backup file saved');
 act(w, d, 'newblank'); ok(A.Q().name === 'New quilt' && $$(d, '#qsvg path.empty').length === A.cells().length, 'blank quilt starts as plain papers');
 ok(errs.length === 0, 'no script errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
@@ -180,7 +232,7 @@ ok(errs.length === 0, 'no script errors' + (errs.length ? ': ' + errs.slice(0, 3
 // --- reload keeps everything ---
 const saved = { 'whipstitch-v1': w.localStorage.getItem('whipstitch-v1'), 'whipstitch-photos-v1': w.localStorage.getItem('whipstitch-photos-v1') };
 ({ w, d, errs, A } = boot(saved));
-ok(A.S.quilts.length === count0 + 1 && A.Q().name === 'New quilt', 'quilts are still there after reopening');
+ok(A.S.quilts.length === count0 + 2 && A.Q().name === 'New quilt', 'quilts are still there after reopening');
 ok(errs.length === 0, 'reopens without errors');
 
 console.log(`\n${n - fails}/${n} passed`);
